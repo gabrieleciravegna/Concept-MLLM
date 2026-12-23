@@ -1,14 +1,332 @@
-\documentclass{article}
-\usepackage{graphicx} % Required for inserting images
+%%%%%%%% ConceptMLLM paper, ICML 2027 template %%%%%%%%
+% Process: docs/paper/skill_paper_bozza.md. No paper text before its line-level plan is approved.
 
-\title{Concept MLLM}
-\author{gabriele.ciravegna }
-\date{December 2026}
+\documentclass{article}
+
+\usepackage{microtype}
+\usepackage{graphicx}
+\usepackage{subcaption}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{hyperref}
+
+\newcommand{\theHalgorithm}{\arabic{algorithm}}
+
+% Blind version for review; [preprint] or [accepted] later.
+\usepackage{icml2027}
+
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{mathtools}
+\usepackage{amsthm}
+\usepackage[capitalize,noabbrev]{cleveref}
+
+\theoremstyle{plain}
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{corollary}[theorem]{Corollary}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{assumption}[theorem]{Assumption}
+\theoremstyle{remark}
+\newtheorem{remark}[theorem]{Remark}
+
+%%%%%%%% Writing plan, visible in the PDF %%%%%%%%
+% \planfalse removes every plan box from the PDF (the plan stays in the source: strip it before
+% uploading sources to arXiv). Items are approved unless marked (proposed, wording not yet, to verify).
+\newif\ifplan \plantrue
+\usepackage{tcolorbox}
+\tcbuselibrary{breakable}
+\newcommand{\plan}[2][Plan]{\ifplan\begin{tcolorbox}[breakable,colback=yellow!10,colframe=orange!60,
+  fonttitle=\bfseries\small,fontupper=\small,title=#1]#2\end{tcolorbox}\fi}
+
+\icmltitlerunning{Title TBD}
 
 \begin{document}
 
-\maketitle
+\twocolumn[
+  \icmltitle{Title TBD}
+
+  \icmlsetsymbol{equal}{*}
+  \begin{icmlauthorlist}
+    \icmlauthor{Firstname1 Lastname1}{yyy}
+  \end{icmlauthorlist}
+  \icmlaffiliation{yyy}{Department of XXX, University of YYY, Location, Country}
+  \icmlcorrespondingauthor{Firstname1 Lastname1}{first1.last1@xxx.edu}
+  \icmlkeywords{Machine Learning, ICML}
+
+  \vskip 0.3in
+]
+
+\printAffiliationsAndNotice{}
+
+\plan{
+\textbf{Framing}
+\begin{itemize}
+  \item \textbf{C1.} A framework, agnostic to how concepts are represented, to evaluate and
+        interpret an MLLM through a causal abstraction whose variables are concepts of the whole
+        input and of the whole generated text (input concepts $C$, unsupervised concepts $U$, text
+        concepts $T$; not tokens or patches), checked per sample and aggregated over the data.
+  \item \textbf{C2.} With the framework we evaluate proposals from the literature and show what
+        works: output loss vs reconstruction; residual with decorrelation vs concept embeddings;
+        per-patch vs pooled features.
+  \item \textbf{C3 (secondary).} The abstraction regularizes the model toward commutation:
+        fidelity, and realistic counterfactuals from donor captions (realistic, not minimal on
+        $U$). Exact regularizer open.
+\end{itemize}
+
+\textbf{To decide / to review}
+\begin{itemize}
+  \item Whether datasets with many questions (Q\&A) are in the paper or future work.
+  \item The exact regularizations (C3).
+\end{itemize}
+}
+
+\plan[Notation]{
+\footnotesize Variables upper case, values lower case.\par
+\renewcommand{\arraystretch}{1.05}
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{0.2\linewidth}p{0.73\linewidth}@{}}
+\toprule
+Symbol & Object \\
+\midrule
+\multicolumn{2}{@{}l}{\textit{Data and network}} \\
+$x \in \mathcal{X}$ & input (image, voice) \\
+$\pi \in \Pi$ & prompt (task); context of the graph \\
+$\mathcal{D}$, $y_i^r$ & dataset $\{(x_i, c_i, \{y_i^r\}_r)\}_i$; $y_i^r$ reference captions \\
+$f$, $g$, $d$ & network $f = d \circ g$ (low level): $g$ encoder + concepts, $d$ LLM \\
+$\hat y$, $\mathcal{Y}$ & generated text $\hat y = d(g(x), \pi) \in \mathcal{Y}$ (greedy) \\
+$z_C$, $z_U$ & units aligned to $C$ ($z_1..z_K$) and to $U$ ($z_{K+1}..z_{K+R}$) \\
+\end{tabular}
+
+\noindent\begin{tabular}{@{}>{\raggedright\arraybackslash}p{0.2\linewidth}p{0.73\linewidth}@{}}
+\midrule
+\multicolumn{2}{@{}l}{\textit{High-level model and abstraction} (Geiger et al.\ 2025)} \\
+$C$, $c_k$ & supervised concepts $(C_1, \dots, C_K)$, values $c_k$ \\
+$U$ & unsupervised concepts $(U_1, \dots, U_R)$, not interpreted \\
+$T$, $v_j$ & text concepts $(T_1, \dots, T_J)$, values $v_j$; $\bot$ = not mentioned \\
+$\mathcal{T}$, $t_j$ & dictionary of $t_j : \mathcal{Y} \to \{v_j\}$, with textual definitions \\
+$\mathcal{H}^\pi$ & high-level model on $C \cup U \cup T$: values, mechanisms (\emph{how}) \\
+$\mathcal{G}^\pi$ & graph induced by $\mathcal{H}^\pi$ (\emph{which} arcs); prior on arcs from $C$ \\
+$i$, $\omega$ & intervention on $f$ and its high-level image, e.g.\ $do(z_k) \mapsto do(C_k)$ \\
+$\hat t$ & text reader (parser, LLM judge): $\hat t(y) \approx (t_j(y))_j$ \\
+$\tau$ & state map $\tau(z_C, z_U, \hat y) = (C, U, \hat t(\hat y))$ \\
+\end{tabular}
+
+\noindent\begin{tabular}{@{}>{\raggedright\arraybackslash}p{0.2\linewidth}p{0.73\linewidth}@{}}
+\midrule
+\multicolumn{2}{@{}l}{\textit{Measures and regularization}} \\
+$E^\pi$, $\hat E^\pi$, $E^\pi_\mathcal{G}$ & effect matrix $(C \cup U \cup T) \times T$: estimated, declared \\
+$\delta$, $\hat{\mathcal{G}}^\pi$ & threshold; estimated graph, $|\hat E^\pi| > \delta$ \\
+$\mathcal{L}_C$ & concept loss: supervision of $z_C$ with the annotations $c_k$ \\
+$\mathcal{L}_{\mathrm{out}}$ & output loss (LM loss on the reference caption) \\
+$\mathcal{L}_{\mathrm{cf}}$, $x'$, $y'$ & counterfactual loss; donor input, donor caption \\
+$\mathcal{L}_{\mathrm{res}}$ & residual loss: reconstruction of the encoder message \\
+$\mathcal{L}_{\mathrm{dec}}$, $a_\phi$ & decorrelation loss; adversarial detector \\
+$\lambda$ & loss weights \\
+\bottomrule
+\end{tabular}
+}
+
+\begin{abstract}
+\end{abstract}
 
 \section{Introduction}
+\label{sec:intro}
+
+\section{Background}
+\label{sec:background}
+
+\plan[Plan: Background]{
+\textbf{Structure}: two paragraphs, no subsections.
+\begin{enumerate}
+  \item \textbf{Concept-based models with a language decoder.} The network $f = d \circ g$ with
+        $z_C$, $z_U$; the literature's variants as instances of this scheme. Gives the Method the
+        scheme the framework is agnostic to, and the variants C2 evaluates.
+  \item \textbf{Causal abstraction.} Causal model, interventions, $\tau$, $\omega$, commuting
+        diagram, IIA (Geiger et al.). Gives the Method the vocabulary it instantiates.
+\end{enumerate}
+}
+
+\paragraph{Concept-based models with a language decoder.}
+
+\plan[Plan: paragraph ``Concept-based models'']{
+Content (no sentences yet). The scheme $z = (z_C, z_U)$, $\hat y = d(g(x), \pi)$
+is built step by step; no method names in the text at this stage, only citations.
+\begin{enumerate}
+  \item Post hoc, unsupervised: all units unsupervised ($z = z_U$); loss: reconstruction of the
+        original representation. [refs: SAEs]
+  \item Post hoc with some supervised concepts: $z_C$ next to $z_U$; reconstruction of the
+        representation, training-free concept directions, or losses on the output of the original
+        model. [refs: CB-SAE; Savietto et al.\ (training-free, no reconstruction); CB-AE]
+  \item By design: $z_C$ and $z_U$ trained with the generative model on its task loss on true data,
+        with techniques that keep $z_U$ apart from $z_C$. [refs: CBGM, CB-LLM, Steerling]
+  \item After the progression, granularity: some define concepts on the whole image / sample
+        [refs: CB-AE, CBGM], others per patch or token [refs: SAEs, CB-SAE, Savietto et al.,
+        CB-LLM, Steerling].
+  \item Evaluation of faithfulness (wording not yet):
+        \begin{itemize}
+          \item each work defines its own evaluation;
+          \item interventions: in-range assignments [refs: CBGM, CB-AE, VHCB] vs out-of-range values
+                or additive steering [refs: CB-SAE, CB-LLM, Steerling, Savietto et al., SAEs];
+          \item no work derives the expected output from a causal model;
+          \item measured: the target concept in the output ($T$ introduced only in the Method);
+                side effects rarely [refs: VHCB (images), Savietto et al.\ (one
+                control object)], never on unsupervised information;
+          \item $\Rightarrow$ no theory-grounded evaluation framework. Closest: VHCB, to distinguish.
+        \end{itemize}
+\end{enumerate}
+For visualization purposes: table methods $\times$ axes (concept representation; unsupervised channel;
+granularity; training signal: reconstruction of the representation / output of the original
+model / true output). In this paper we propose a causally-grounded evaluation (axes C2). 
+}
+
+\paragraph{Causal abstraction.}
+
+\plan[Plan: paragraph ``Causal abstraction'']{
+Content (minimal, it is a background; no sentences yet), following Geiger et
+al.\ (2025):
+\begin{enumerate}
+  \item Causal model: variables with their values and one mechanism per variable; the graph is
+        induced by which variables each mechanism uses (Def.\ 2, 5, Remark 6).
+  \item Interventions: hard, $do(\cdot)$ (Def.\ 9); interchange, values taken from another input
+        (Def.\ 44).
+  \item Exact abstraction: $\tau$ (settings), $\omega$ (interventions), commuting diagram
+        $\tau(\mathrm{Solve}(L_i)) = \mathrm{Solve}(H_{\omega(i)})$ (Def.\ 25).
+  \item Approximate abstraction: IIA, share of interventions on which the two sides agree on the
+        outputs (Def.\ 48).
+  \item Gap (wording not yet; review: docs/causal\_abstraction\_output\_litreview.md):
+        \begin{itemize}
+          \item causal abstraction on LMs and VLMs: high-level outputs are always a next token, a
+                short answer from a fixed set, a logit contrast or a class label [refs: Geiger et
+                al.\ 2022, 2024, 2025; RAVEL; CausalGym; MIB; PSI];
+          \item interventions on concepts / features judged on the generated text, but as steering
+                success, without a high-level causal model or IIA [refs: AxBench; CB-LLM;
+                Steerling; CDAS];
+          \item $\Rightarrow$ no work defines high-level variables on the content of free-form
+                generated text and tests per-sample commutation under concept interventions;
+          \item the formalism already allows a $\tau$ on outputs: our contribution is the
+                instantiation (reader as $\tau$ on generated text, concept interventions,
+                per-sample commutation), not a new formalism;
+          \item footnote if ``generative models'' is used: causal abstraction on diffusion models
+                only at the level of output distributions, with interventions on the guidance scale
+                [ref: Rahman et al.\ 2026].
+        \end{itemize}
+\end{enumerate}
+Removed (minimal background): solution sets, input/output details, graded faithfulness (Def.\
+41), constructive abstraction (Def.\ 31--33). Note for the Method: every $T_j$ is read from the
+same generated tokens, so the cells of the $T_j$ overlap and Def.\ 31 does not apply; we use the
+exact transformation (Def.\ 25) with $\tau$ given directly (reader). Instantiation of the
+interventions in our scheme ($do(z_k = \cdot)$; input swap = interchange) moves to the Method.
+}
+
+\section{Method}
+\label{sec:method}
+
+\plan[Plan: Method]{
+\textbf{Structure}: three subsections.
+\begin{enumerate}
+  \item \textbf{Causal abstraction of MLLMs.} The network $f$ as low-level model and its
+        interventions; definition of the text concepts $T$ ($t_j$, $\bot$); $\mathcal{H}^\pi$ on
+        $C \cup U \cup T$; $\tau$ (with the reader) and $\omega$, alignment by construction.
+        Gives: the model to check.
+  \item \textbf{Evaluating the abstraction.} Commutation (IIA), fidelity, $E^\pi$, leakage types
+        as undeclared arcs. Gives: the measures used in the Experiments.
+  \item \textbf{Inducing the abstraction.} The regularization (exact regularizer open).
+\end{enumerate}
+Not here: the procedure to extract the dictionary of text concepts and the choice / validation of
+the reader go to the Experiments (details in the appendix); C2 is in the Experiments.
+}
+
+\subsection{Causal Abstraction of MLLMs}
+\label{sec:abstraction}
+
+\plan[Plan: Causal abstraction of MLLMs]{
+Content (no sentences yet):
+\begin{enumerate}
+  \item Low level: $f = d \circ g$, a deterministic causal model (greedy decoding); variables $x$,
+        $z_C$, $z_U$, generated tokens. $\pi$ is a context: one $\mathcal{H}^\pi$ per prompt, not a
+        variable, never intervened on.
+  \item High level, with the text concepts:
+        \begin{itemize}
+          \item $T_j$ defined by $t_j : \mathcal{Y} \to \{v_j\}$, $\bot$ = not mentioned, from the
+                dictionary $\mathcal{T}$ (how it is built: Experiments);
+          \item $\mathcal{H}^\pi$ on $C \cup U \cup T$; prior: the arcs from $C$ (graph
+                $\mathcal{G}^\pi$); mechanisms of the $T$ that depend on $C$ built on the
+                annotations; arcs $T \to T$ kept;
+          \item $U$ exogenous: its values for an example come by abduction from the network's own
+                text without intervention (option b). Checks that the network
+                \emph{keeps} its unsupervised information, not that it is correct.
+        \end{itemize}
+  \item Interventions on the network and $\tau$:
+        \begin{itemize}
+          \item $do(z_k = v)$; input swap $f(x';\, do(z_C = z_C(x)))$, an interchange intervention
+                that moves $z_U$ to the values of $x'$; text forced up to the word of $T_j$;
+          \item $\tau(z_C, z_U, \hat y) = (C, U, \hat t(\hat y))$: the reader is inside $\tau$, so
+                its errors are errors of $\tau$, not of the network; mention only that the reader is
+                validated in the Experiments.
+        \end{itemize}
+  \item $\omega$ and exact abstraction:
+        \begin{itemize}
+          \item $\omega(do(z_k = \cdot)) = do(C_k = c)$; swap $\mapsto do(U = u(x'))$, with $u(x')$
+                by abduction from the network's text on $x'$; text forcing $\mapsto do(T_j = v)$;
+          \item exact transformation (Def.\ 25), not constructive: all $T_j$ are read from the same
+                tokens (overlapping cells).
+        \end{itemize}
+\end{enumerate}
+For the Experiments (not the Method): option (c), the correctness of the unsupervised information
+read from the reference captions, as a possible extra measure.
+}
+
+\subsection{Evaluating the Abstraction}
+\label{sec:evaluation}
+
+\plan[Plan: Evaluating the Abstraction]{
+Content (no sentences yet):
+\begin{enumerate}
+  \item Protocol: the same images and interventions for all models, drawn once; three families of
+        interventions: $do(C_k)$, input swap (for $U$), text forcing (for $T \to T$).
+  \item Commutation (IIA): share of pairs (image, intervention) with
+        $\tau(f_i(x)) = \mathcal{H}^\pi_{\omega(i)}(x)$ on all $T$; it also counts the network's
+        reading errors, since the reference is the annotations.
+  \item Fidelity: the descendants of the intervened node in $\mathcal{G}^\pi$ take the value given
+        by $\mathcal{H}^\pi$, the other $T$ keep the network's own value without intervention;
+        defined also for a model that never reads right; with $U$ by abduction it equals
+        commutation on the $T$ that depend on $U$.
+  \item Both reported on all images and on the images the concept head reads right.
+  \item Effect matrix, population-level ATE: rows and columns indexed by variables,
+        $E^\pi \in \mathbb{R}^{(C \cup U \cup T) \times T}$,
+        $E^\pi[V, T_j] = \mathbb{E}[T_j \mid do(V = 1), \pi] - \mathbb{E}[T_j \mid do(V = 0), \pi]$
+        (exact form for $\bot$, multi-valued variables and the swap row $U$: line level);
+        $\hat E^\pi$ estimated from pairs of network texts, $E^\pi_\mathcal{G}$ declared,
+        $\hat{\mathcal{G}}^\pi$ = cells with $|\hat E^\pi| > \delta$. Commutation and fidelity are
+        per sample, $E^\pi$ is an average.
+  \item Leakage as arcs that $\mathcal{G}^\pi$ does not declare: $\hat E^\pi[C_k, T_j] \neq 0$
+        undeclared = inter-concept leakage; $\hat E^\pi[U, T_j] \neq 0$ for a $T_j$ whose declared
+        parents are in $C$ = extra-concept leakage (said in words, no $T^C$); a declared arc
+        missing = an intervention that does not pass.
+  \item Mention only: network errors vs errors of $\tau$ (reader validated on the true captions;
+        oracle with the true concepts) are computed in the Experiments.
+\end{enumerate}
+}
+
+\subsection{Inducing the Abstraction}
+\label{sec:inducing}
+
+\section{Experiments}
+\label{sec:experiments}
+
+\section{Related Work}
+\label{sec:related}
+
+\section{Conclusion}
+\label{sec:conclusion}
+
+\section*{AI Disclosure Statement}
+
+\section*{Impact Statement}
+
+% \bibliography{references}
+% \bibliographystyle{icml2027}
 
 \end{document}
